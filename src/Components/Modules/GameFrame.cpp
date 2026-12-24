@@ -111,8 +111,49 @@ namespace Components
     //
     int& bgs_latestSnapshotTime = *reinterpret_cast<int*>(0x14185EF4C);
 
+    // Grenade settings that apply each time a grenade touches the ground.
+    //
+    struct ContactDvar
+    {
+      std::uintptr_t place; // Loads the pointer to the dvar
+      std::uintptr_t dvar;
+    };
+
+    constexpr std::array ContactDvars
+    {
+      ContactDvar {0x140173138, 0x1417AC098}, // grenadeFrictionLow
+      ContactDvar {0x14017312F, 0x1417AC0A0}, // grenadeFrictionHigh
+      ContactDvar {0x14016F8C4, 0x1417AC0B0}, // grenadeBumpFreq
+      ContactDvar {0x14016FBEF, 0x1417AC0E8}, // grenadeCurveMax
+    };
+
+    // Copies of the dvars, for the contact that the game is working on. The
+    // game loads the pointers, so those have to be near it.
+    //
+    std::array<Game::dvar_t, ContactDvars.size()> Contact;
+    const Game::dvar_t** ContactPointers = nullptr;
+
     Values* Frame = nullptr;
     int Rate = 0;
+
+    // A grenade that rolls touches the ground every frame on a 20 Hz server, and
+    // each time loses a part of its speed. On a faster server it touches the
+    // ground more often, so make that part smaller. One that comes down from a
+    // throw has been in the air for longer, and bounces as it always did.
+    //
+    bool BounceGrenade_Hk(const float* velocity, float dot, const float* normal, int surface, const Game::WeaponDef* weapon, Game::trajectory_t* pos, float* speed, float* direction)
+    {
+      const auto elapsed = std::clamp(Game::level->time - pos->trTime, 0, StockMsec);
+      const auto scale = static_cast<float>(elapsed) / StockMsec;
+
+      for (std::size_t i = 0; i < ContactDvars.size(); ++i)
+      {
+        const auto* dvar = *reinterpret_cast<const Game::dvar_t**>(ContactDvars[i].dvar);
+        Contact[i].current.value = dvar->current.value * scale;
+      }
+
+      return Utils::Hook::Call<decltype(BounceGrenade_Hk)>(0x140173070)(velocity, dot, normal, surface, weapon, pos, speed, direction);
+    }
   }
 
   void GameFrame::SetLength(int msec)
@@ -179,6 +220,16 @@ namespace Components
     // How many frames it takes helicopters to jitter from one side to another.
     //
     load({0x140297CC9, 8}, 0x140363E74, Frame->msec);
+
+    ContactPointers = static_cast<const Game::dvar_t**>(Utils::Hook::AllocateNear(0x14016F650, sizeof(Game::dvar_t*) * ContactDvars.size()));
+
+    for (std::size_t i = 0; i < ContactDvars.size(); ++i)
+    {
+      ContactPointers[i] = &Contact[i];
+      Utils::Hook::Displace(ContactDvars[i].place, 7, ContactDvars[i].dvar, reinterpret_cast<std::uintptr_t>(&ContactPointers[i]));
+    }
+
+    Utils::Hook(0x14016F87C, BounceGrenade_Hk, HOOK_CALL).install()->quick();
 
     // Think again on the next frame, however long it is.
     //
