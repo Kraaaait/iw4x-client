@@ -24,6 +24,7 @@
 #include "Modules/Changelog.hpp"
 #include "Modules/Chat.hpp"
 #include "Modules/ClanTags.hpp"
+#include "Modules/ClientClock.hpp"
 #include "Modules/ClientCommand.hpp"
 #include "Modules/ConnectProtocol.hpp"
 #include "Modules/Console.hpp"
@@ -144,6 +145,7 @@ namespace Components
     Register(new Changelog());
     Register(new Chat());
     Register(new ClanTags());
+    Register(new ClientClock());
     Register(new ClientCommand());
     Register(new ConnectProtocol());
     Register(new Console());
