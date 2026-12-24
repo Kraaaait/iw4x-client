@@ -8,6 +8,24 @@ namespace Components
     //
     constexpr auto PlayerMsec = 10;
     constexpr auto PlayerPrecision = 1000.0f / PlayerMsec;
+
+    // Send missiles from where they were 10 ms ago, so that one unit per second
+    // of velocity is a hundredth of a unit.
+    //
+    constexpr auto MissileMsec = 10;
+    constexpr auto MissileSeconds = MissileMsec / 1000.0f;
+
+    // What BG_EvaluateTrajectory() takes off the height for gravity.
+    //
+    constexpr auto MissileDrop = 400.0f * MissileSeconds * MissileSeconds;
+
+    struct SavedTrajectory
+    {
+      Game::gentity_s* ent;
+      Game::trajectory_t pos;
+    };
+
+    std::vector<SavedTrajectory> SavedMissiles;
   }
 
   // The game sends the velocity of players along with trBase (see
@@ -64,5 +82,54 @@ namespace Components
         }
       }
     }
+  }
+
+  // Clients interpolate between the whole units of a TR_INTERPOLATE missile. Send
+  // it as one that falls instead, and pick a velocity that is close to the real
+  // one, but that takes the missile from a whole unit to its exact position.
+  //
+  // It has to stay close since clients shake the camera by it. And it has to be
+  // TR_LOW_GRAVITY, as the killcam treats TR_GRAVITY missiles as grenades.
+  //
+  void EntityPosition::ApplyMissiles()
+  {
+    for (auto i = Game::level->maxclients; i < Game::level->num_entities; ++i)
+    {
+      auto* ent = &Game::g_entities[i];
+      if (!ent->r.isInUse || ent->s.eType != Game::ET_MISSILE)
+      {
+        continue;
+      }
+
+      auto& pos = ent->s.lerp.pos;
+      if (pos.trType != Game::TR_INTERPOLATE)
+      {
+        continue;
+      }
+
+      SavedMissiles.emplace_back(ent, pos);
+
+      for (auto j = 0; j < 3; ++j)
+      {
+        const auto origin = pos.trBase[j] + (j == 2 ? MissileDrop : 0.0f);
+
+        pos.trBase[j] = std::round(origin - pos.trDelta[j] * MissileSeconds);
+        pos.trDelta[j] = std::round((origin - pos.trBase[j]) / MissileSeconds);
+      }
+
+      pos.trType = Game::TR_LOW_GRAVITY;
+      pos.trTime = *Game::svs_time - MissileMsec;
+      pos.trDuration = 0;
+    }
+  }
+
+  void EntityPosition::RestoreMissiles()
+  {
+    for (const auto& saved : SavedMissiles)
+    {
+      saved.ent->s.lerp.pos = saved.pos;
+    }
+
+    SavedMissiles.clear();
   }
 }

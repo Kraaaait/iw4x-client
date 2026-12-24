@@ -203,7 +203,9 @@ namespace Components
       return;
     }
 
+    EntityPosition::ApplyMissiles();
     Utils::Hook::Call<void()>(0x140240040)();
+    EntityPosition::RestoreMissiles();
   }
 
   ServerTick::ServerTick()
