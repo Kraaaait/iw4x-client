@@ -112,6 +112,7 @@ namespace Components
     int& bgs_latestSnapshotTime = *reinterpret_cast<int*>(0x14185EF4C);
 
     Values* Frame = nullptr;
+    int Rate = 0;
   }
 
   void GameFrame::SetLength(int msec)
@@ -133,10 +134,20 @@ namespace Components
     Frame->msec = static_cast<float>(msec);
   }
 
+  // At 20 Hz, a weapon that fires every 80 ms does so every other frame. Keep it
+  // at that, or it would do more damage on a faster server.
+  //
+  int GameFrame::GetFireFrames(int fireTime)
+  {
+    const auto stockFrames = (fireTime + StockMsec - 1) / StockMsec;
+    return stockFrames * StockMsec * Rate / 1000;
+  }
+
   void GameFrame::SetRate(int rate)
   {
     assert(!Frame);
 
+    Rate = rate;
     Frame = static_cast<Values*>(Utils::Hook::AllocateNear(0x14019EA50, sizeof(Values)));
 
     const auto load = [](const Site& site, std::uintptr_t from, const float& to)
@@ -185,6 +196,18 @@ namespace Components
     Utils::Hook::Set<std::uint32_t>(0x14022B78C, 0x00F06B44 | static_cast<std::uint32_t>(rate) << 24); // imul r14d, eax, rate
     Utils::Hook::Nop(0x14022B790, 4);
 
+    // Turrets and vehicles take 50 ms a frame off the time until a player can fire
+    // again. Take 1 off instead, and count that time in frames.
+    //
+    Utils::Hook::Set<std::int8_t>(0x140191F72, -1);
+    Utils::Hook::Set<std::int8_t>(0x14028FA7E, -1);
+
+    Utils::Hook(0x140191FB3, GameFrame_TurretFireStub, HOOK_JUMP).install()->quick();
+    Utils::Hook::Nop(0x140191FB8, 4);
+
+    Utils::Hook(0x14029FBAC, GameFrame_VehicleFireStub, HOOK_JUMP).install()->quick();
+    Utils::Hook::Nop(0x14029FBB1, 3);
+
     // Items that land, and players linked to something that moves, look one frame
     // ahead.
     //
@@ -204,4 +227,17 @@ namespace Components
 
     SetLength(msec);
   }
+}
+
+int GameFrame_GetTurretFireFrames(int fireTime)
+{
+  return Components::GameFrame::GetFireFrames(fireTime);
+}
+
+int GameFrame_GetVehicleFireFrames(int fireTime)
+{
+  // A vehicle fires on the frame after the one that takes the last bit of time
+  // off, which is 50 ms later on a 20 Hz server.
+  //
+  return Components::GameFrame::GetFireFrames(fireTime + 50) - 1;
 }

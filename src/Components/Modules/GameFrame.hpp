@@ -1,5 +1,14 @@
 #pragma once
 
+extern "C"
+{
+  void GameFrame_TurretFireStub();
+  void GameFrame_VehicleFireStub();
+
+  int GameFrame_GetTurretFireFrames(int fireTime);
+  int GameFrame_GetVehicleFireFrames(int fireTime);
+}
+
 namespace Components
 {
   // Game frames shorter than 50 ms.
@@ -20,5 +29,9 @@ namespace Components
     // Set how long the frame is that is about to run, once the server time is at it.
     //
     static void SetLength(int msec);
+
+    // How many frames there are between two shots of a turret that a player uses.
+    //
+    static int GetFireFrames(int fireTime);
   };
 }
