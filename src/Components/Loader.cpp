@@ -73,6 +73,7 @@
 #include "Modules/ServerTick.hpp"
 #include "Modules/Session.hpp"
 #include "Modules/SlowMotion.hpp"
+#include "Modules/Snapshots.hpp"
 #include "Modules/StartupMessages.hpp"
 #include "Modules/Stats.hpp"
 #include "Modules/Streaming.hpp"
@@ -196,6 +197,7 @@ namespace Components
     Register(new ServerTick());
     Register(new Session());
     Register(new SlowMotion());
+    Register(new Snapshots());
     Register(new Sound());
     Register(new StartupMessages());
     Register(new Stats());
