@@ -23,6 +23,14 @@ namespace Components
       std::array<Position, Game::MAX_CLIENTS> clients;
     };
 
+    // The bones of a player, relative to their origin and yaw.
+    //
+    struct Pose
+    {
+      int numBones;
+      alignas(16) std::array<Game::DObjAnimMat, 192> bones;
+    };
+
     std::array<Tick, TickCount> Ticks {};
     std::uint32_t Newest = 0;
     std::uint32_t Recorded = 0;
@@ -30,6 +38,99 @@ namespace Components
     const Tick& GetTick(std::uint32_t age)
     {
       return Ticks[(Newest - age) % TickCount];
+    }
+
+    std::array<std::array<Pose, Game::MAX_CLIENTS>, TickCount> Poses {};
+
+    // Whoever rewound the poses. A bullet that a riot shield deflects is fired
+    // while the one that hit it is still being traced.
+    //
+    void* PoseOwner = nullptr;
+    std::array<Game::DObj*, Game::MAX_CLIENTS> Posed {};
+    std::uint32_t PosedTick = 0;
+
+    int& sv_skelTimeStamp = *reinterpret_cast<int*>(0x14650AFAC);
+
+    // Only players who are alive have bones that bullets can hit.
+    //
+    Game::DObj* GetPlayerDObj(const Game::gentity_s* ent)
+    {
+      if (!ent->r.isInUse || !(ent->r.svFlags & 2))
+      {
+        return nullptr;
+      }
+
+      return Utils::Hook::Call<Game::DObj*(const Game::gentity_s*)>(0x1401FB9D0)(ent); // Com_GetServerDObj
+    }
+
+    void RecordPose(Game::gentity_s* ent, Pose& pose)
+    {
+      pose.numBones = 0;
+
+      auto* obj = GetPlayerDObj(ent);
+      if (!obj)
+      {
+        return;
+      }
+
+      int partBits[6];
+      std::ranges::fill(partBits, -1);
+      Utils::Hook::Call<void(Game::gentity_s*, int*)>(0x1401AA370)(ent, partBits); // G_DObjCalcPose
+
+      const auto numBones = static_cast<unsigned char>(obj->numBones);
+      if (obj->skel.mat && numBones <= pose.bones.size())
+      {
+        std::copy_n(obj->skel.mat, numBones, pose.bones.begin());
+        pose.numBones = numBones;
+      }
+    }
+
+    // The game computes the bones of an object once per frame, when something
+    // asks for them. So give it ours as the ones it has computed.
+    //
+    void ApplyPoses(int time)
+    {
+      auto age = 0u;
+      while (age + 1 < Recorded && std::abs(GetTick(age + 1).time - time) <= std::abs(GetTick(age).time - time))
+      {
+        ++age;
+      }
+
+      PosedTick = (Newest - age) % TickCount;
+
+      for (auto i = 0; i < Game::level->maxclients; ++i)
+      {
+        auto& pose = Poses[PosedTick][i];
+        auto* obj = GetPlayerDObj(&Game::g_entities[i]);
+
+        // The bones change with the weapon that they hold.
+        //
+        if (!obj || !pose.numBones || pose.numBones != static_cast<unsigned char>(obj->numBones))
+        {
+          continue;
+        }
+
+        obj->skel.mat = pose.bones.data();
+        obj->skel.timeStamp = sv_skelTimeStamp;
+        std::ranges::fill(obj->skel.partBits.skel, -1);
+        Posed[i] = obj;
+      }
+    }
+
+    // Make the game compute them again. The object may be gone, or be someone
+    // else's, if the bullet killed the player.
+    //
+    void RemovePoses()
+    {
+      for (auto i = 0u; i < Posed.size(); ++i)
+      {
+        auto* obj = std::exchange(Posed[i], nullptr);
+        if (obj && obj->skel.mat == Poses[PosedTick][i].bones.data())
+        {
+          obj->skel.mat = nullptr;
+          obj->skel.timeStamp = 0;
+        }
+      }
     }
   }
 
@@ -58,6 +159,8 @@ namespace Components
         Game::BG_EvaluateTrajectory(&ent->s.lerp.pos, time, client.origin);
         client.yaw = ent->s.lerp.apos.trBase[1];
       }
+
+      RecordPose(ent, Poses[Newest % TickCount][i]);
     }
 
     Recorded = std::min(Recorded + 1, TickCount);
@@ -112,6 +215,28 @@ namespace Components
     return any;
   }
 
+  void LagCompensation::G_AntiLagRewindClientPos_Hk(int time, void* save)
+  {
+    Utils::Hook::Call<void(int, void*)>(0x140187F10)(time, save);
+
+    if (!PoseOwner && Recorded && time >= GetTick(Recorded - 1).time)
+    {
+      PoseOwner = save;
+      ApplyPoses(time);
+    }
+  }
+
+  void LagCompensation::G_AntiLag_RestoreClientPos_Hk(void* save)
+  {
+    if (PoseOwner == save)
+    {
+      PoseOwner = nullptr;
+      RemovePoses();
+    }
+
+    Utils::Hook::Call<void(void*)>(0x140188170)(save);
+  }
+
   LagCompensation::LagCompensation()
   {
     Events::OnSVInit([]
@@ -125,6 +250,13 @@ namespace Components
       //
       Utils::Hook(0x140187F6A, GetClientPositions_Hk, HOOK_CALL).install()->quick();
       Utils::Hook(0x1401891EE, GetClientPositions_Hk, HOOK_CALL).install()->quick();
+
+      // Bullet_Fire() and thrown knives.
+      //
+      Utils::Hook(0x140161B59, G_AntiLagRewindClientPos_Hk, HOOK_CALL).install()->quick();
+      Utils::Hook(0x140161D48, G_AntiLag_RestoreClientPos_Hk, HOOK_CALL).install()->quick();
+      Utils::Hook(0x14017224F, G_AntiLagRewindClientPos_Hk, HOOK_CALL).install()->quick();
+      Utils::Hook(0x140172261, G_AntiLag_RestoreClientPos_Hk, HOOK_CALL).install()->quick();
     });
   }
 }
