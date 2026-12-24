@@ -2,6 +2,7 @@
 
 namespace Game
 {
+  BG_EvaluateTrajectory_t BG_EvaluateTrajectory = BG_EvaluateTrajectory_t(0x140089D30);
   BG_GetNumWeapons_t BG_GetNumWeapons = BG_GetNumWeapons_t(0x14009C7D0);
   BG_GetWeaponName_t BG_GetWeaponName = BG_GetWeaponName_t(0x14009CA10);
   BG_LoadWeaponDef_LoadObj_t BG_LoadWeaponDef_LoadObj = BG_LoadWeaponDef_LoadObj_t(0x140188770);

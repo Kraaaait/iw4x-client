@@ -2,6 +2,9 @@
 
 namespace Game
 {
+  typedef void(*BG_EvaluateTrajectory_t)(const trajectory_t* tr, int atTime, float* result);
+  extern BG_EvaluateTrajectory_t BG_EvaluateTrajectory;
+
   typedef unsigned int(*BG_GetNumWeapons_t)();
   extern BG_GetNumWeapons_t BG_GetNumWeapons;
 

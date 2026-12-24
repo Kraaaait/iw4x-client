@@ -1,5 +1,6 @@
 #include "Events.hpp"
 #include "GameFrame.hpp"
+#include "LagCompensation.hpp"
 #include "ServerTick.hpp"
 
 namespace Components
@@ -182,6 +183,11 @@ namespace Components
   void ServerTick::RunFrame(int levelTime)
   {
     Utils::Hook::Call<void(int)>(0x14019EA50)(levelTime); // G_RunFrame
+
+    if (IsFast())
+    {
+      LagCompensation::RecordTick();
+    }
   }
 
   // While the server catches up after a hitch, clients have no use for a burst
