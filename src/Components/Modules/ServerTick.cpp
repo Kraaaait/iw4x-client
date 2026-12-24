@@ -1,3 +1,4 @@
+#include "EntityPosition.hpp"
 #include "Events.hpp"
 #include "GameFrame.hpp"
 #include "LagCompensation.hpp"
@@ -186,6 +187,7 @@ namespace Components
 
     if (IsFast())
     {
+      EntityPosition::UpdatePlayers();
       LagCompensation::RecordTick();
     }
   }
