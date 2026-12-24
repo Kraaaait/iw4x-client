@@ -1,3 +1,5 @@
+#include "Events.hpp"
+#include "ServerTick.hpp"
 #include "Threading.hpp"
 
 namespace Components
@@ -71,8 +73,73 @@ namespace Components
       }
     }
 
+    // Wait until the next tick is due, but handle packets as they arrive.
+    //
+    // select() and Sleep() wake up in steps of the system timer. That can be
+    // 15.6 ms, whatever timeBeginPeriod() says, for a process whose window isn't
+    // visible. A high resolution timer isn't affected. Poll for the last bit, in
+    // case that wakes up a little late.
+    //
+    void WaitForTick()
+    {
+      constexpr auto poll (std::chrono::microseconds(200));
+
+      static const auto packet (WSACreateEvent());
+      static const auto timer (CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
+      static auto selected (INVALID_SOCKET);
+
+      const auto deadline (ServerTick::GetDeadline());
+
+      for (;;)
+      {
+        const auto left (deadline - std::chrono::steady_clock::now());
+        if (left <= left.zero())
+          return;
+
+        auto s (*Game::ip_socket);
+        if (s != selected && ::WSAEventSelect(s, packet, FD_READ) == 0)
+          selected = s;
+
+        // Windows before 10 1803 doesn't have these timers.
+        //
+        if (timer == nullptr || s == INVALID_SOCKET || s != selected)
+        {
+          NetSleep(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(left).count()));
+          continue;
+        }
+
+        HANDLE handles[] {packet, timer};
+        auto count (1ul);
+        auto timeout (0ul);
+
+        if (left > poll)
+        {
+          // The timer counts in steps of 100 ns, and negative times are relative.
+          //
+          LARGE_INTEGER due;
+          due.QuadPart = -std::chrono::duration_cast<std::chrono::duration<LONGLONG, std::ratio<1, 10'000'000>>>(left - poll).count();
+
+          SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE);
+          count = 2ul;
+          timeout = INFINITE;
+        }
+
+        if (WaitForMultipleObjects(count, handles, FALSE, timeout) == WAIT_OBJECT_0)
+        {
+          WSAResetEvent(packet);
+          Game::Com_ServerPacketEvent();
+        }
+      }
+    }
+
     void SVFrameWaitFunc()
     {
+      if (ServerTick::IsPaced())
+      {
+        WaitForTick();
+        return;
+      }
+
       // Yield if we still have a significant chunk of time left in the server's
       // time residual.
       //
@@ -91,6 +158,12 @@ namespace Components
       static Dvar::Var v ("com_maxfps");
       auto f (v.get<int>());
       auto t (0);
+
+      // A fast server waits for its next tick in SV_Frame() instead (see
+      // WaitForTick()).
+      //
+      if (ServerTick::IsPaced())
+        f = m = 0;
 
       // 'm' is usually 1000/fps. At 85 FPS this is 11ms which is actually ~90
       // FPS. We recalculate using floats and track the drift so we don't
@@ -195,10 +268,10 @@ namespace Components
         Utils::Hook::Call<void()>(0x140231BE0)();
         Utils::Hook::Call<void()>(0x14023BB30)();
 
-        sv_time += 50;
+        ServerTick::AdvanceTime();
 
         if (!Utils::Hook::Call<bool()>(0x14023C750)())
-          Utils::Hook::Call<void(int)>(0x14019EA50)(sv_time); // G_RunFrame
+          ServerTick::RunFrame(sv_time);
 
         Utils::Hook::Call<void()>(0x14023B4B0)();
 
@@ -315,6 +388,12 @@ namespace Components
     if (Dedicated::IsEnabled())
     {
       Utils::Hook(0x14023AA94, Threading_SVFrameWaitStub, HOOK_JUMP).install()->quick();
+
+      Events::OnSVInit([]
+      {
+        if (ServerTick::IsFast())
+          Utils::Hook(0x1401F4050, Threading_ComFrameWaitStub, HOOK_JUMP).install()->quick();
+      });
     }
     else
     {

@@ -70,6 +70,7 @@
 #include "Modules/ServerDemo.hpp"
 #include "Modules/ServerInfo.hpp"
 #include "Modules/ServerList.hpp"
+#include "Modules/ServerTick.hpp"
 #include "Modules/Session.hpp"
 #include "Modules/SlowMotion.hpp"
 #include "Modules/StartupMessages.hpp"
@@ -192,6 +193,7 @@ namespace Components
     Register(new ServerDemo());
     Register(new ServerInfo());
     Register(new ServerList());
+    Register(new ServerTick());
     Register(new Session());
     Register(new SlowMotion());
     Register(new Sound());
