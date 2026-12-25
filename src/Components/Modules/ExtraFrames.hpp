@@ -7,7 +7,8 @@ namespace Components
   // How far players jump and how fast they move depends on the rate that the
   // game runs at. It also counts time in whole milliseconds, so past 1000
   // frames per second it runs too fast. So we leave its frames to com_maxfps
-  // and draw again while we wait for the next one.
+  // and draw again while we wait for the next one, with the view turned by the
+  // mouse movement that arrived in the meantime.
   //
   class ExtraFrames : public Component
   {
@@ -41,9 +42,11 @@ namespace Components
     static std::int64_t Now();
     static bool Fits(int nextGameFrame);
     static void Advance();
+    static void TurnView();
 
     static void CL_CreateCmdDuringDraw_Hk(int localClientNum);
     static void CL_CreateCmd_Hk(int localClientNum);
     static void CL_SendCmd_Hk(int localClientNum);
+    static void CL_SetPredictedData_Hk(int localClientNum, const float* origin, const float* velocity, const float* viewangles, int bobCycle, int movementDir);
   };
 }

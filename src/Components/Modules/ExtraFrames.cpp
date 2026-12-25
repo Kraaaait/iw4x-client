@@ -1,4 +1,5 @@
 #include "ExtraFrames.hpp"
+#include "RawMouse.hpp"
 
 namespace Components
 {
@@ -100,7 +101,8 @@ namespace Components
     const auto begin = Now();
 
     // Pick up the input so far. This is also what the game's own wait does.
-    // The keys end up in the state that the next command is made from.
+    // The keys end up in the state that the next command is made from, and the
+    // mouse movement stays in RawMouse until the game asks for it.
     //
     // Note that it also handles packets, which can end the match.
     //
@@ -111,6 +113,12 @@ namespace Components
       return false;
     }
 
+    auto& cl = Game::clients[0];
+    auto& cmd = cl.cmds[cl.cmdNumber & (ARRAYSIZE(cl.cmds) - 1)];
+
+    int angles[3];
+    std::memcpy(angles, cmd.angles, sizeof(angles));
+
     // Ragdolls move by the time of the game's last frame whenever we draw. They
     // have done so already, and the game sets this again before its next frame.
     //
@@ -119,6 +127,10 @@ namespace Components
     Drawing = true;
     Game::SCR_UpdateScreen();
     Drawing = false;
+
+    // The command may not have been sent yet, so put back what the game made.
+    //
+    std::memcpy(cmd.angles, angles, sizeof(angles));
 
     // Expect the next one to take about as long. Go up faster than down, since
     // being late costs the game a frame while being early only costs us one.
@@ -130,15 +142,103 @@ namespace Components
     return true;
   }
 
+  void ExtraFrames::TurnView()
+  {
+    int dx, dy;
+    if (!RawMouse::GetPendingMove(dx, dy))
+    {
+      return;
+    }
+
+    auto& cl = Game::clients[0];
+
+    // Leave the view alone when the game would: when a menu has the mouse, or
+    // when the player is frozen or steers something else.
+    //
+    constexpr auto PMF_FROZEN = 0x800;
+    constexpr auto PMF_REMOTE_CONTROLLING = 0x80000;
+
+    const auto pmFlags = Utils::Hook::Get<int>(0x1406CCCD4);
+
+    if (Game::clientUIActives[0].keyCatchers || (pmFlags & (PMF_FROZEN | PMF_REMOTE_CONTROLLING)))
+    {
+      return;
+    }
+
+    // The mouse moves the player rather than the view while +strafe is held,
+    // and pitch takes either +mlook or cl_freelook.
+    //
+    const auto* cl_freelook = Utils::Hook::Get<Game::dvar_t*>(0x140D02EA8);
+    const auto* m_pitch = Utils::Hook::Get<Game::dvar_t*>(0x140D02EC0);
+    const auto* m_yaw = Utils::Hook::Get<Game::dvar_t*>(0x140D02EC8);
+
+    const auto strafe = Utils::Hook::Get<bool>(0x1406CBEA0);
+    const auto look = Utils::Hook::Get<bool>(0x1406CBF04) || cl_freelook->current.enabled;
+    const auto msec = Utils::Hook::Get<unsigned int>(0x140D02F14);
+
+    if (strafe || !msec)
+    {
+      return;
+    }
+
+    // Let the game scale the movement, and then take back that it did.
+    //
+    const int mouse[] {cl.mouseDx[0], cl.mouseDx[1], cl.mouseDy[0], cl.mouseDy[1], cl.mouseIndex};
+
+    cl.mouseDx[cl.mouseIndex] += dx;
+    cl.mouseDy[cl.mouseIndex] += dy;
+
+    float x, y;
+    Utils::Hook::Call<void(Game::clientActive_t*, float*, float*)>(0x1400F6C60)(&cl, &x, &y);
+
+    cl.mouseDx[0] = mouse[0];
+    cl.mouseDx[1] = mouse[1];
+    cl.mouseDy[0] = mouse[2];
+    cl.mouseDy[1] = mouse[3];
+    cl.mouseIndex = mouse[4];
+
+    // The rest is what CL_MouseMove() does, except for the aim assist. That
+    // only applies to controllers and remembers what it did.
+    //
+    const auto limit = [msec](const float angle, const float maxSpeed)
+    {
+      const auto max = static_cast<float>(msec) * maxSpeed * 0.001f;
+      return maxSpeed > 0.0f ? std::clamp(angle, -max, max) : angle;
+    };
+
+    const auto yaw = limit(x * m_yaw->current.value, cl.cgameMaxYawSpeed);
+    const auto pitch = limit(y * m_pitch->current.value, cl.cgameMaxPitchSpeed);
+
+    // Turn the newest command, which the prediction then takes the view from.
+    //
+    auto& angles = cl.cmds[cl.cmdNumber & (ARRAYSIZE(cl.cmds) - 1)].angles;
+
+    const auto turn = [](int& angle, const float degrees)
+    {
+      angle = (angle + static_cast<int>(std::lround(degrees * (65536.0f / 360.0f)))) & 0xFFFF;
+    };
+
+    turn(angles[1], -yaw);
+
+    if (look)
+    {
+      turn(angles[0], pitch);
+    }
+  }
+
   // The game makes its commands while it draws, right before it predicts the
-  // player. An extra frame must not make any.
+  // player. An extra frame must not make any, but it's the last chance to look
+  // at the mouse.
   //
   void ExtraFrames::CL_CreateCmdDuringDraw_Hk(const int localClientNum)
   {
-    if (!Drawing)
+    if (Drawing)
     {
-      Utils::Hook::Call<void(int)>(0x1400F6DA0)(localClientNum);
+      TurnView();
+      return;
     }
+
+    Utils::Hook::Call<void(int)>(0x1400F6DA0)(localClientNum);
   }
 
   void ExtraFrames::CL_CreateCmd_Hk(const int localClientNum)
@@ -157,6 +257,17 @@ namespace Components
     }
   }
 
+  // What the prediction came to is also sent to the server, so don't let it
+  // see the view of an extra frame.
+  //
+  void ExtraFrames::CL_SetPredictedData_Hk(const int localClientNum, const float* origin, const float* velocity, const float* viewangles, const int bobCycle, const int movementDir)
+  {
+    if (!Drawing)
+    {
+      Utils::Hook::Call<void(int, const float*, const float*, const float*, int, int)>(0x1400F54B0)(localClientNum, origin, velocity, viewangles, bobCycle, movementDir);
+    }
+  }
+
   ExtraFrames::ExtraFrames()
   {
     if (Dedicated::IsEnabled())
@@ -171,5 +282,6 @@ namespace Components
     Utils::Hook(0x1400B8928, CL_SendCmd_Hk, HOOK_CALL).install()->quick(); // CG_DrawActiveFrame
     Utils::Hook(0x140101CDB, CL_CreateCmd_Hk, HOOK_CALL).install()->quick(); // SCR_UpdateFrame
     Utils::Hook(0x140101CE2, CL_SendCmd_Hk, HOOK_CALL).install()->quick(); // SCR_UpdateFrame
+    Utils::Hook(0x1400E23CF, CL_SetPredictedData_Hk, HOOK_CALL).install()->quick(); // CG_PredictPlayerState
   }
 }

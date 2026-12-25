@@ -399,6 +399,17 @@ namespace Components
   }
 
   bool
+  RawMouse::GetPendingMove (int& dx, int& dy)
+  {
+    if (!InRawInput || !InFocus)
+      return false;
+
+    dx = MouseRawX.GetDelta ();
+    dy = MouseRawY.GetDelta ();
+    return true;
+  }
+
+  bool
   RawMouse::ToggleRawInput (bool e)
   {
     // If the Dvar is off, force disable regardless of requested state. We

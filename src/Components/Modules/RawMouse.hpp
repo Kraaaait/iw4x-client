@@ -19,6 +19,11 @@ namespace Components
 
     static void IN_MouseMove();
 
+    // Get the raw movement that the game has yet to ask for, without taking
+    // it. Return false if raw input is off.
+    //
+    static bool GetPendingMove(int& dx, int& dy);
+
     static LRESULT OnLBDown(LPARAM lParam, WPARAM wParam);
     static LRESULT OnLBUp(LPARAM lParam, WPARAM wParam);
 
