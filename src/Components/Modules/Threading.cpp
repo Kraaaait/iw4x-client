@@ -1,4 +1,5 @@
 #include "Threading.hpp"
+#include "ExtraFrames.hpp"
 
 namespace Components
 {
@@ -91,6 +92,7 @@ namespace Components
       static Dvar::Var v ("com_maxfps");
       auto f (v.get<int>());
       auto t (0);
+      const auto extra (ExtraFrames::IsEnabled());
 
       // 'm' is usually 1000/fps. At 85 FPS this is 11ms which is actually ~90
       // FPS. We recalculate using floats and track the drift so we don't
@@ -138,15 +140,25 @@ namespace Components
         if (r <= 0)
           break;
 
+        // Make use of the wait by drawing. Without a cap there is hardly any
+        // wait to fit a frame in, so there we accept that the game's next
+        // frame can be late.
+        //
+        if (extra && ExtraFrames::Draw(t, f > 0))
+          continue;
+
         // Give up the timeslice if we have a comfortable margin, otherwise
         // spin-wait with NetSleep(0) to keep processing packets while we burn
-        // the remaining time.
+        // the remaining time. We also spin while there are extra frames to draw,
+        // since those can be due at any time.
         //
-        if (r > 2)
+        if (r > 2 && !(extra && ExtraFrames::CanDraw()))
           NetSleep(r - 2);
         else
           NetSleep(0);
       }
+
+      ExtraFrames::OnGameFrame();
 
       auto l (*Game::com_frameTime);
       Game::Com_EventLoop();

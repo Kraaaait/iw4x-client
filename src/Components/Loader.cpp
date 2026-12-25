@@ -36,6 +36,7 @@
 #include "Modules/Download.hpp"
 #include "Modules/Elevators.hpp"
 #include "Modules/Events.hpp"
+#include "Modules/ExtraFrames.hpp"
 #include "Modules/FastFiles.hpp"
 #include "Modules/ForceUAV.hpp"
 #include "Modules/HudElemStrings.hpp"
@@ -154,6 +155,7 @@ namespace Components
     Register(new Download());
     Register(new Elevators());
     Register(new Events());
+    Register(new ExtraFrames());
     Register(new FastFiles());
     Register(new FileSystem());
     Register(new ForceUAV());
