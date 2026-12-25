@@ -23,6 +23,10 @@ namespace Components
     //
     static bool CanDraw();
 
+    // Return true while we draw an extra frame.
+    //
+    static bool IsDrawing();
+
     // Draw an extra frame if one is due. Otherwise return false. The game's
     // next frame is due at the specified time (see Sys_Milliseconds()), and if
     // fit is true, then only draw if we are likely to be done by then.

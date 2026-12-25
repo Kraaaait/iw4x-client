@@ -1,5 +1,6 @@
 #include "ExtraFrames.hpp"
 #include "RawMouse.hpp"
+#include "SkinReuse.hpp"
 
 namespace Components
 {
@@ -31,6 +32,11 @@ namespace Components
   bool ExtraFrames::IsEnabled()
   {
     return CLExtraFrames.get<bool>();
+  }
+
+  bool ExtraFrames::IsDrawing()
+  {
+    return Drawing;
   }
 
   bool ExtraFrames::CanDraw()
@@ -83,6 +89,7 @@ namespace Components
     // Draw() never gets to clear this.
     //
     Drawing = false;
+    SkinReuse::Clear();
 
     Advance();
   }

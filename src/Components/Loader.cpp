@@ -72,6 +72,7 @@
 #include "Modules/ServerInfo.hpp"
 #include "Modules/ServerList.hpp"
 #include "Modules/Session.hpp"
+#include "Modules/SkinReuse.hpp"
 #include "Modules/SlowMotion.hpp"
 #include "Modules/StartupMessages.hpp"
 #include "Modules/Stats.hpp"
@@ -195,6 +196,7 @@ namespace Components
     Register(new ServerInfo());
     Register(new ServerList());
     Register(new Session());
+    Register(new SkinReuse());
     Register(new SlowMotion());
     Register(new Sound());
     Register(new StartupMessages());
