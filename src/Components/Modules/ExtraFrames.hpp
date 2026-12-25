@@ -13,6 +13,8 @@ namespace Components
   class ExtraFrames : public Component
   {
   public:
+    using predicate_t = int (*)();
+
     ExtraFrames();
 
     static bool IsEnabled();
@@ -31,6 +33,12 @@ namespace Components
     //
     static void OnGameFrame();
 
+    // Wait like 0x1400470D0 does, except that with extra frames we first poll
+    // the predicate for a while. The game's wait sleeps for up to a
+    // millisecond at a time, which is longer than such a frame takes.
+    //
+    static void Wait(predicate_t predicate);
+
   private:
     static Dvar::Var CLExtraFrames;
     static Dvar::Var CLExtraFramesMax;
@@ -48,5 +56,6 @@ namespace Components
     static void CL_CreateCmd_Hk(int localClientNum);
     static void CL_SendCmd_Hk(int localClientNum);
     static void CL_SetPredictedData_Hk(int localClientNum, const float* origin, const float* velocity, const float* viewangles, int bobCycle, int movementDir);
+    static void R_WaitFramesInFlight_Hk(int msec);
   };
 }

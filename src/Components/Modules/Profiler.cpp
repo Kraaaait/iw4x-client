@@ -1,4 +1,5 @@
 #include "Profiler.hpp"
+#include "ExtraFrames.hpp"
 
 // The main thread submits the render commands in 0x14001B610 and the
 // backend thread (0x140050400) executes them, which also waits for the GPU
@@ -67,7 +68,7 @@ namespace Components
   {
     ZoneScopedN("Wait for GPU");
 
-    Wait(predicate);
+    ExtraFrames::Wait(predicate);
   }
 
   // Note that x64 inlines Present() into its caller, which also checks the

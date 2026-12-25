@@ -268,6 +268,40 @@ namespace Components
     }
   }
 
+  // The game sleeps for a millisecond at a time until the GPU is at most two
+  // frames behind.
+  //
+  void ExtraFrames::R_WaitFramesInFlight_Hk(const int msec)
+  {
+    if (IsEnabled())
+    {
+      YieldProcessor();
+      return;
+    }
+
+    Game::Sys_Sleep(msec);
+  }
+
+  void ExtraFrames::Wait(predicate_t predicate)
+  {
+    if (IsEnabled())
+    {
+      const auto end = Now() + Frequency() / 500;
+
+      while (Now() < end)
+      {
+        if (predicate())
+        {
+          return;
+        }
+
+        YieldProcessor();
+      }
+    }
+
+    Utils::Hook::Call<void(predicate_t)>(0x1400470D0)(predicate);
+  }
+
   ExtraFrames::ExtraFrames()
   {
     if (Dedicated::IsEnabled())
@@ -283,5 +317,14 @@ namespace Components
     Utils::Hook(0x140101CDB, CL_CreateCmd_Hk, HOOK_CALL).install()->quick(); // SCR_UpdateFrame
     Utils::Hook(0x140101CE2, CL_SendCmd_Hk, HOOK_CALL).install()->quick(); // SCR_UpdateFrame
     Utils::Hook(0x1400E23CF, CL_SetPredictedData_Hk, HOOK_CALL).install()->quick(); // CG_PredictPlayerState
+
+    Utils::Hook(0x14001B6C9, R_WaitFramesInFlight_Hk, HOOK_CALL).install()->quick(); // R_EndFrame
+    Utils::Hook(0x140033344, Wait, HOOK_CALL).install()->quick(); // r_gpuSync2
+
+    // The profiler hooks this one as well, and calls Wait() itself.
+    //
+#ifndef TRACY_ENABLE
+    Utils::Hook(0x1400503DB, Wait, HOOK_CALL).install()->quick(); // backend, before it presents
+#endif
   }
 }
