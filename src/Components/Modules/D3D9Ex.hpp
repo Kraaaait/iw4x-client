@@ -7,7 +7,9 @@ namespace Components
   public:
     D3D9Ex();
 
-  private:
+    // Pass-through wrappers. Public because the Remix module derives its own
+    // device from them.
+    //
     class D3D9Device : public IDirect3DDevice9
     {
     public:
@@ -134,14 +136,14 @@ namespace Components
       HRESULT WINAPI DeletePatch(UINT Handle) override;
       HRESULT WINAPI CreateQuery(D3DQUERYTYPE Type, IDirect3DQuery9** ppQuery) override;
 
-    private:
+    protected:
       IDirect3DDevice9 *m_pIDirect3DDevice9;
     };
 
     class D3D9 : public IDirect3D9
     {
     public:
-      D3D9(IDirect3D9Ex *pOriginal) : m_pIDirect3D9(pOriginal) {};
+      D3D9(IDirect3D9 *pOriginal) : m_pIDirect3D9(pOriginal) {};
       virtual ~D3D9() {};
 
       HRESULT  WINAPI QueryInterface(REFIID riid, void** ppvObj) override;
@@ -162,10 +164,11 @@ namespace Components
       HMONITOR WINAPI GetAdapterMonitor(UINT Adapter) override;
       HRESULT  WINAPI CreateDevice(UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow, DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters, IDirect3DDevice9** ppReturnedDeviceInterface) override;
 
-    private:
+    protected:
       IDirect3D9 *m_pIDirect3D9;
     };
 
+  private:
     static Dvar::Var RUseD3D9Ex;
 
     static IDirect3D9* CALLBACK Direct3DCreate9Stub(UINT sdk);

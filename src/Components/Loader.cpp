@@ -88,6 +88,7 @@
 #include "Modules/Vote.hpp"
 #include "Modules/Weapon.hpp"
 #include "Modules/Window.hpp"
+#include "Modules/Remix.hpp"
 #include "Modules/Renderer.hpp"
 #include "Modules/Sound.hpp"
 
@@ -185,6 +186,7 @@ namespace Components
     Register(new RawMouse());
     Register(new RCon());
     Register(new RemoteControl());
+    Register(new Remix());
     Register(new Renderer());
     Register(new Scheduler());
     Register(new Security());

@@ -1,4 +1,5 @@
 #include "D3D9Ex.hpp"
+#include "Remix.hpp"
 
 namespace Components
 {
@@ -739,6 +740,8 @@ namespace Components
 
   IDirect3D9* CALLBACK D3D9Ex::Direct3DCreate9Stub(UINT sdk)
   {
+    if (Remix::IsEnabled()) return Remix::CreateD3D9(sdk);
+
     if (RUseD3D9Ex.get<bool>())
     {
       IDirect3D9Ex* test = nullptr;
